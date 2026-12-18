@@ -26,6 +26,7 @@ RULES = [
     (r"後鏡頭玻璃|鏡頭外蓋玻璃", "後鏡頭玻璃"),
     (r"(背板|背蓋|被蓋).*中框|中框.*(背板|背蓋)", "背板+中框"),
     (r"^中框$", "中框"),
+    (r"黏合", "背板黏合"),
     (r"背板", "背板"),
     (r"螢幕|液晶", "螢幕"),
     (r"電池", "電池"),
@@ -57,6 +58,9 @@ def norm_model(s, brand):
     if brand != "apple":
         return s
     s = re.sub(r"(?i)^iphone\s*", "", s)
+    s = re.sub(r"(?i)(SE\d)(?:st|nd|rd|th)\b", r"\1", s)
+    if not re.match(r"(?i)^(\d|SE|X|Air)", s):
+        return None
     s = re.sub(r"(?i)^(\d+)\s*e$", r"\1e", s)
     s = re.sub(r"(?i)^17\s*air$", "Air", s)
     s = re.sub(r"(?i)pro\s*max", "Pro Max", s)
@@ -94,6 +98,20 @@ def block_to_records(src, models, rows):
                                  model=model, item=canon(raw), raw=raw, price=price))
     return recs
 
+def block_transposed(src, items, rows):
+    recs = []
+    for cells in rows:
+        model = norm_model(cells[0], src["brand"])
+        if not model:
+            continue
+        for raw, cell in zip(items, cells[1:]):
+            raw = clean(raw)
+            price = parse_price(cell)
+            if raw and price:
+                recs.append(dict(source=src["key"], quality=quality_of(raw, src["quality"]),
+                                 model=model, item=canon(raw), raw=raw, price=price))
+    return recs
+
 def parse_html(src, html):
     soup = BeautifulSoup(html, "html.parser")
     recs = []
@@ -103,7 +121,11 @@ def parse_html(src, html):
         rows = [r for r in rows if r]
         if len(rows) < 2 or not re.search(r"機型|型號|項目", rows[0][0]):
             continue
-        recs += block_to_records(src, rows[0][1:], rows[1:])
+        first = [r[0] for r in rows[1:] if r]
+        if first and sum(bool(re.match(r"(?i)iphone", c)) for c in first) >= len(first) / 2:
+            recs += block_transposed(src, rows[0][1:], rows[1:])   # 機型在左欄
+        else:
+            recs += block_to_records(src, rows[0][1:], rows[1:])   # 機型在上列
     return recs
 
 def parse_csv(src, text):
