@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>手機維修比價</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1c1e21;--mute:#8a8f98;--line:#e3e6ea;--accent:#2563eb;--best:#15803d;--bestbg:#dcfce7;--warn:#b45309}
+@media (prefers-color-scheme:dark){:root{--bg:#111317;--card:#1b1e24;--text:#e8eaed;--mute:#8b919b;--line:#2c3038;--accent:#6aa0ff;--best:#4ade80;--bestbg:#14391f;--warn:#fbbf24}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 14px 60px}h1{font-size:22px;margin:0 0 4px}.sub{color:var(--mute);font-size:14px;margin:0 0 14px}
+#q{width:100%;padding:14px 16px;font-size:18px;border:2px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);outline:none}#q:focus{border-color:var(--accent)}
+.wrap{overflow-x:auto;margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+table{width:100%;border-collapse:collapse;min-width:640px}th,td{padding:10px 8px;text-align:center;border-bottom:1px solid var(--line);font-size:15px}
+th{font-size:12px;color:var(--mute);font-weight:600;white-space:nowrap}th small{display:block;font-weight:400}
+td.name{text-align:left;font-weight:600}td.name small{display:block;font-weight:400;color:var(--mute)}
+td.none{color:var(--mute);font-size:13px}td.best{background:var(--bestbg);color:var(--best);font-weight:700}
+td small{display:block;color:var(--mute);font-weight:400;font-size:11px}td.best small{color:var(--best)}
+.warn{color:var(--warn)}.empty{padding:30px;text-align:center;color:var(--mute)}
+.status{margin-top:16px;font-size:13px;color:var(--mute)}.status a{color:var(--accent)}.status div{margin:2px 0}
+</style></head><body><main>
+<h1>手機維修比價</h1>
+<p class="sub">輸入「機型＋項目」，例如 <b>16PRO背板</b>、<b>15 電池</b>、<b>14 Pro 螢幕</b>。價格每天自動更新。</p>
+<input id="q" type="search" placeholder="輸入關鍵字…" autocomplete="off" autofocus>
+<div class="wrap"><table><thead id="head"></thead><tbody id="rows"></tbody></table></div>
+<div class="status" id="status"></div>
+</main>
+<script>
+const COLS=[["bwz_fake","保衛站","副廠"],["bwz_oem","保衛站","原廠"],["qg","Q哥","副廠/原廠"],["gphone","機刻救援","副廠"],["samsung","三星","原廠"]];
+let D=null;
+const norm=s=>s.toLowerCase().replace(/\s+/g,"").replace(/iphone/g,"");
+const $=id=>document.getElementById(id);
+fetch("data.json?"+Date.now()).then(r=>r.json()).then(d=>{D=d;build();render()}).catch(()=>{$("rows").innerHTML='<tr><td class="empty">讀取不到 data.json</td></tr>'});
+let groups=[];
+function build(){
+  const m=new Map();
+  D.records.forEach(r=>{const k=r.model+"|"+r.item;if(!m.has(k))m.set(k,{model:r.model,item:r.item,cells:{}});
+    const g=m.get(k);(g.cells[r.source]=g.cells[r.source]||[]).push(r)});
+  groups=[...m.values()];
+  $("head").innerHTML="<tr><th style='text-align:left'>項目</th>"+COLS.map(([k,n,q])=>{
+    const s=D.sources[k]||{};const w=s.status&&s.status!="ok"?" <span class='warn'>⚠</span>":"";
+    return `<th>${n}${w}<small>${q}</small></th>`}).join("")+"</tr>";
+  $("status").innerHTML=Object.values(D.sources).map(s=>{
+    const t=s.fetched?s.fetched.replace("T"," ").slice(0,16):"從未成功";
+    const e=s.status=="ok"?"":` <span class="warn">⚠ ${s.status=="stale"?"本次抓取失敗，顯示舊資料":"抓取失敗"}</span>`;
+    return `<div><a href="${s.url}" target="_blank" rel="noopener">${s.name}${s.quality=="原廠"?"(原廠)":""}</a>：${s.count} 筆，更新於 ${t}${e}</div>`}).join("")+
+    `<div>整體產生時間：${D.generated.replace("T"," ")}</div>`;
+}
+function render(){
+  if(!D)return;
+  const q=norm($("q").value), tok=(q.match(/^[0-9a-z]+/)||[""])[0];
+  let list=groups;
+  if(q){list=groups.filter(g=>norm(g.model+g.item).includes(q));
+    list.sort((a,b)=>(norm(a.model)===tok?0:1)-(norm(b.model)===tok?0:1));}
+  else list=groups.slice(0,30);
+  list=list.slice(0,40);
+  if(!list.length){$("rows").innerHTML='<tr><td colspan="9" class="empty">沒有符合的項目</td></tr>';return}
+  $("rows").innerHTML=list.map(g=>{
+    const best={};
+    Object.values(g.cells).flat().forEach(r=>{best[r.quality]=Math.min(best[r.quality]??1e9,r.price)});
+    const multi=Object.values(g.cells).flat().filter(r=>r.quality).map(r=>r.quality);
+    const both=new Set(multi).size>1;
+    const tds=COLS.map(([k])=>{
+      const e=g.cells[k];
+      if(!e)return '<td class="none">未報價</td>';
+      const hasBest=e.some(r=>r.price===best[r.quality]);
+      return `<td class="${hasBest&&Object.values(g.cells).flat().length>1?"best":""}">`+
+        e.map(r=>`<div>$${r.price.toLocaleString()}${r.raw!==g.item||e.length>1?`<small>${r.quality!=="副廠"&&k==="qg"?"原廠 ":""}${r.raw}</small>`:""}</div>`).join("")+"</td>";
+    }).join("");
+    return `<tr><td class="name">${g.item}<small>${g.model}</small></td>${tds}</tr>`;
+  }).join("");
+}
+$("q").addEventListener("input",render);
+</script></body></html>
